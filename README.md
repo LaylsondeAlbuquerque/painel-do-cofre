@@ -26,7 +26,15 @@ O painel não envia conteúdo a servidores e não inclui telemetria. O compartil
 
 ## Instalação
 
-No catálogo da comunidade, procure **Painel do Cofre** e ative o plugin após instalar. Para instalar manualmente, baixe **painel-do-cofre.zip** em [Releases](https://github.com/LaylsondeAlbuquerque/painel-do-cofre/releases/latest) e extraia a pasta em `.obsidian/plugins/`. Confira se os arquivos main.js, manifest.json e styles.css ficam diretamente em `.obsidian/plugins/painel-do-cofre/`. Recarregue o Obsidian. Ao atualizar, preserve data.json.
+No catálogo da comunidade, procure **Painel do Cofre** e ative o plugin após instalar. Para instalar manualmente, baixe os três arquivos individuais em [Releases](https://github.com/LaylsondeAlbuquerque/painel-do-cofre/releases/latest). Confira se os arquivos main.js, manifest.json e styles.css ficam diretamente em `.obsidian/plugins/painel-do-cofre/`. Recarregue o Obsidian. Ao atualizar, preserve data.json.
+
+## Installation
+
+Find **Painel do Cofre** in Community plugins, install it and enable it. For manual installation, download main.js, manifest.json and styles.css from the same GitHub release into `.obsidian/plugins/painel-do-cofre/` and reload Obsidian.
+
+## Usage
+
+Open the command palette and choose **Painel do Cofre → Abrir painel** to explore tags, view the tag graph or build subject collections. The interface is in Portuguese.
 
 ## Contribuição
 
