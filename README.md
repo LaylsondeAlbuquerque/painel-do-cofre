@@ -24,6 +24,10 @@ Clique com o botão direito em um arquivo ou use **+** na aba Tags para editar e
 
 O painel não envia conteúdo a servidores e não inclui telemetria. O compartilhamento de notas e índices depende das configurações de sincronização do seu cofre.
 
+## Novidades da versão 1.0.2
+
+Ajustes de compatibilidade nos estilos das barras de ferramentas e de rolagem. O filtro de índices no grafo continua destacado quando está ativo. A organização das notas e das coleções permanece igual.
+
 ## Instalação
 
 No catálogo da comunidade, procure **Painel do Cofre** e ative o plugin após instalar. Para instalar manualmente, baixe os três arquivos individuais em [Releases](https://github.com/LaylsondeAlbuquerque/painel-do-cofre/releases/latest). Confira se os arquivos main.js, manifest.json e styles.css ficam diretamente em `.obsidian/plugins/painel-do-cofre/`. Recarregue o Obsidian. Ao atualizar, preserve data.json.

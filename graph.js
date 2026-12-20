@@ -301,7 +301,10 @@ class TagGraph {
     for(const [value,label] of [["all","Todas as tags"],["hide","Ocultar índices"],["only","Só índices"]])
       el(indexes,"option",label).value=value;
     indexes.value=this.indexMode;
+    const highlightFilter=()=>indexes.classList.toggle("is-filtered",indexes.value!==""&&indexes.value!=="all");
+    highlightFilter();
     indexes.onchange=()=>{
+      highlightFilter();
       this.indexMode=view.plugin.settings.graphIndexMode=indexes.value;
       this.rebuild();
       view.plugin.report(view.plugin.saveData(view.plugin.settings));

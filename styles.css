@@ -15,6 +15,7 @@
   gap: 8px;
   flex-wrap: wrap;
 }
+.pdc-header::-webkit-scrollbar { height:10px; }
 .pdc-header {
   flex: none;
   flex-wrap: nowrap;
@@ -22,19 +23,21 @@
   padding: 5px 10px;
   min-height: 46px;
   box-sizing: border-box;
-  scrollbar-width: thin;
+
   overscroll-behavior-x: contain;
   overflow-x: auto;
   white-space: nowrap;
 }
-.workspace-leaf-content > .view-header.pdc-inline-header {
+body .workspace-leaf-content > .view-header.pdc-inline-header,
+body.is-focused .workspace-leaf-content[data-type] > .view-header.pdc-inline-header,
+body.is-focused .workspace-leaf.mod-active .workspace-leaf-content[data-type] > .view-header.pdc-inline-header {
   position:absolute; inset:0 0 auto; z-index:4; height:var(--pdc-height); min-height:0;
   width:100%; box-sizing:border-box;
   /* The native bar sits OVER the tools. Focus styles must never paint across it. */
-  background:transparent !important; box-shadow:none; transition:none;
+  background:transparent; box-shadow:none; transition:none;
   backdrop-filter:none; -webkit-backdrop-filter:none;
   /* The full-width .pdc-layout divider belongs below both sets of buttons. */
-  border-bottom:0 !important; pointer-events:none;
+  border-bottom:0; pointer-events:none;
   align-items:center; justify-content:space-between;
 }
 .pdc-inline-header > .view-header-title-container { display:none; }
@@ -101,7 +104,7 @@
   padding:0;
   font-size:var(--font-ui-small,13px);
 }
-.pdc-network [hidden] { display:none !important; }
+body .pdc-view .pdc-network [hidden] { display:none; }
 .pdc-netbar,.pdc-net-foot,.pdc-net-focus {
   display:flex;
   align-items:center;
@@ -120,7 +123,7 @@
   border-radius:8px;
   color:var(--text-muted);
 }
-.pdc-view .pdc-netbar select.pdc-index-filter:has(option:checked:not([value="all"])) {
+.pdc-view .pdc-netbar select.pdc-index-filter.is-filtered {
   color:var(--text-accent);
 }
 .pdc-net-foot { gap:14px; min-height:46px; }

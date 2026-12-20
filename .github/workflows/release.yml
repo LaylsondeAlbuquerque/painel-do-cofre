@@ -40,4 +40,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$RELEASE_TAG" --verify-tag --title "Painel do Cofre $RELEASE_TAG" --notes "Melhora a compatibilidade com o Obsidian ao processar documentos do Office. Para instalar manualmente, baixe main.js, manifest.json e styles.css." dist/main.js dist/manifest.json dist/styles.css
+          gh release create "$RELEASE_TAG" --verify-tag --title "Painel do Cofre $RELEASE_TAG" --notes "Ajustes de compatibilidade nos estilos das barras de ferramentas e de rolagem. O filtro de índices no grafo continua destacado quando está ativo. A organização das notas e das coleções permanece igual." dist/main.js dist/manifest.json dist/styles.css
