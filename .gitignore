@@ -1,0 +1,6 @@
+dist/
+node_modules/
+.obsidian/
+data.json
+*.zip
+main.js

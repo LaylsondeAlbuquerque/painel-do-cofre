@@ -1,0 +1,464 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="dist/styles.css">
+<style>
+:root { --text-normal:#e6e3eb; --text-muted:#aaa6b4; --text-accent:#c5b0ff; --background-primary:#201e26; --background-secondary:#282530; --background-modifier-hover:#363044; --background-modifier-border:#3c3748; }
+body { background:var(--background-primary); color:var(--text-normal); font:14px system-ui; }
+#host { height:70vh; }
+button, input, select { color:inherit; background:var(--background-secondary); border:1px solid var(--background-modifier-border); padding:5px 8px; border-radius:5px; }
+dialog { color:inherit; background:var(--background-primary); width:min(470px,85vw); }
+</style>
+</head>
+<body>
+<div id="shell">
+  <div class="view-header-nav-buttons">
+    <button class="clickable-icon" aria-disabled="true">Voltar</button>
+    <button class="clickable-icon" aria-disabled="true">Avançar</button>
+  </div>
+  <div id="host"></div>
+</div>
+<pre id="result">RUNNING</pre>
+<script>
+const module={exports:{}};
+class MockView {
+  constructor(leaf){
+    this.leaf=leaf;this.contentEl=document.querySelector('#host');this.containerEl=document.querySelector('#shell');
+    this.app={workspace:{getMostRecentLeaf:()=>leaf}};
+  }
+  registerDomEvent(node,name,listener,options){node.addEventListener(name,listener,options);}
+}
+class MockMenu {
+  constructor(){
+    document.querySelector('.mock-menu')?.remove();
+    this.el=document.createElement('div');
+    this.el.className='mock-menu';
+  }
+  addItem(build){
+    const button=this.el.appendChild(document.createElement('button'));
+    const item={
+      setTitle:title=>{button.textContent=title;return item;},
+      setIcon:()=>item,
+      setChecked:checked=>{button.setAttribute('aria-checked',String(checked));return item;},
+      onClick:action=>{button.onclick=()=>{this.el.remove();action();};return item;}
+    };
+    build(item);
+  }
+  showAtPosition(){document.body.append(this.el);}
+  showAtMouseEvent(){this.showAtPosition();}
+}
+class MockModal {
+  constructor(){
+    this.dialog=document.createElement('dialog');
+    this.modalEl=this.dialog;
+    this.titleEl=this.dialog.appendChild(document.createElement('h2'));
+    this.contentEl=this.dialog.appendChild(document.createElement('div'));
+  }
+  open(){document.body.append(this.dialog);this.onOpen();this.dialog.showModal();}
+  close(){this.dialog.close();this.onClose();this.dialog.remove();}
+}
+function require(){return {
+  Plugin:class{},ItemView:MockView,Menu:MockMenu,Modal:MockModal,Notice:class{},PluginSettingTab:class{},
+  Platform:{isWin:true,isMobile:false},
+  setIcon:(node,icon)=>{node.dataset.icon=icon;node.querySelector('svg')?.remove();node.prepend(document.createElementNS('http://www.w3.org/2000/svg','svg'));}
+};}
+</script>
+<script src="jszip.min.js"></script>
+<script src="dist/main.js"></script>
+<script>
+async function run() {
+  document.body.classList.toggle('is-mobile',innerWidth<600);
+  const assert=(condition,message)=>{if(!condition)throw Error(message);};
+  const find=(root,selector,name)=>[...root.querySelectorAll(selector)].find(node=>node.textContent===name || node.getAttribute('aria-label')===name);
+  const select=(field,value)=>{field.value=value;field.dispatchEvent(new Event('change'));};
+  const dialog=()=>document.querySelector('dialog[open]');
+  const context=target=>{
+    target.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:15,clientY:15,button:2}));
+    return document.querySelector('.mock-menu');
+  };
+  const wait=()=>new Promise(resolve=>setTimeout(resolve,30));
+  const host=document.querySelector('#host');
+  const files=new Map([['A.md',{}],['B.md',{}],['C.md',{}],['Leitura.pdf',{}],['Índices/Romanos.md',{}]]);
+  const collections=new Map([['a',{id:'a',parent:null,title:'Primeira',entries:[]}],['b',{id:'b',parent:null,title:'Segunda',entries:[]}]]);
+  const tags=new Map([['estudo/romanos',new Set(['A.md'])],['estudo/romanos/febe',new Set(['B.md'])]]);
+  const febe={name:'febe',tag:'estudo/romanos/febe',files:tags.get('estudo/romanos/febe'),children:new Map()};
+  const romanos={name:'romanos',tag:'estudo/romanos',files:tags.get('estudo/romanos'),children:new Map([['febe',febe]])};
+  const estudo={name:'estudo',tag:'estudo',files:new Set(),children:new Map([['romanos',romanos]])};
+  const inventory={
+    files:[{path:'Leitura.pdf',extension:'pdf'}],byPath:files,tags,canonical:new Map([...tags.keys()].map(tag=>[tag,tag])),
+    tagsByFile:new Map([['A.md',new Set(['estudo/romanos'])],['B.md',new Set(['estudo/romanos/febe'])],['C.md',new Set()]]),
+    folders:[],tree:{children:new Map([['estudo',estudo]])}
+  };
+  const plugin={
+    collections,views:new Set(),report:job=>job.catch(error=>{throw error;}),inventory:()=>inventory,
+    pdfFileTags:path=>[...(inventory.tagsByFile.get(path)||[])],
+    settings:{subjectLayout:'list'},saveData:async()=>{},hasBdag:()=>true,
+    indexFolderContents:()=>({entries:[{}],node:{id:"",children:[]}}),
+    indexSection:()=>({node:{id:"",children:[]}}),
+    loadCollections:async()=>collections,
+    changeCollections:async(ids,update)=>{for(const id of ids)collections.set(id,update(collections.get(id)));view.update();},
+    createCollection:async(title,parent)=>{
+      const id='test-'+collections.size;collections.set(id,{id,parent,title,entries:[]});return id;
+    }
+  };
+  const previous=[],following=[];
+  const arrows=[...document.querySelectorAll('.view-header-nav-buttons button')];
+  const syncArrows=()=>arrows.forEach((arrow,index)=>arrow.setAttribute('aria-disabled',String(!(index?following:previous).length)));
+  const leaf={
+    getViewState:()=>({state:view.getState()}),
+    setViewState:async ({state})=>{
+      const before=view.getState(), result={history:false};
+      view.setState(state,result);
+      if(result.history){previous.push(before);following.length=0;}
+      syncArrows();
+    }
+  };
+  const historyStep=(from,to)=>{
+    const state=from.pop();
+    assert(state,'native history should have an entry');
+    to.push(view.getState());
+    view.setState(state,{history:false});
+    syncArrows();
+  };
+  const back=()=>historyStep(previous,following);
+  const forward=()=>historyStep(following,previous);
+  arrows[0].onclick=back;
+  arrows[1].onclick=forward;
+  const view=new module.exports.PanelView(leaf,plugin);
+  view.app.vault={getAbstractFileByPath:path=>files.get(path)};
+  view.app.metadataCache={getFileCache:()=>({})};
+  await view.onOpen();
+  if(location.search==="?gestures"){
+    document.body.classList.add('theme-dark');
+    tags.set("leitura",new Set(["A.md","B.md","Leitura.pdf"]));
+    const opened=[];
+    plugin.openPath=async path=>opened.push(path);
+    await view.changeTab("graph");
+    window.sample={view,opened,inventory};
+    document.querySelector('#result').textContent='READY';
+    return;
+  }
+  assert(find(host,'summary','estudo'),'tag navigation missing');
+  const header=host.querySelector('.pdc-header');
+  const add=find(header,'button','Adicionar tag');
+  assert(add.title==='Adicionar tag' && add.textContent==='' && add.dataset.icon==='plus','toolbar add should be a labelled plus icon');
+  const center=node=>{const rect=node.getBoundingClientRect();return rect.top+rect.height/2;};
+  const aligned=[header.querySelector('.pdc-tabs'),header.querySelector('.pdc-search'),add,header.querySelector('.pdc-toolbar')];
+  assert(aligned.every(node=>Math.abs(center(node)-center(add))<2),'header controls should share one line');
+  find(host,'button','Ver como pastas').click();
+  assert(find(host,'.pdc-folder-card','estudo')&&find(host,'.pdc-file','C')&&!find(host,'.pdc-file','A'),'root tag folders should show untagged notes below');
+  find(host,'.pdc-folder-card','estudo').click();
+  find(host,'.pdc-folder-card','romanos').click();
+  assert(find(host,'.pdc-folder-card','febe')&&find(host,'.pdc-file','A')&&!find(host,'.pdc-file','B'),'tag folders should show direct notes and subtags');
+  assert(!find(host,'header button','Voltar'),'internal toolbar should no longer render a back button');
+  back();
+  assert(find(host,'.pdc-folder-card','romanos')&&!find(host,'.pdc-folder-card','febe'),'back did not return to preceding tag folder');
+  forward();
+  assert(find(host,'.pdc-folder-card','febe'),'forward did not restore the tag folder');
+  back();
+  find(host,'.pdc-folder-card','romanos').click();
+  assert(following.length===0,'selecting a folder after going back must replace forward history');
+  const wheel=(x,y)=>host.querySelector('.pdc-results').dispatchEvent(new WheelEvent('wheel',{
+    bubbles:true,cancelable:true,deltaMode:0,deltaX:x,deltaY:y
+  }));
+  wheel(10,60);wheel(120,8);
+  assert(view.activeTag==='estudo/romanos','a vertical gesture must remain scrolling');
+  view.swipe=null;
+  for(let count=0;count<6;count++) wheel(-35,1);
+  assert(view.activeTag==='estudo','a swipe with momentum must go back only once');
+  view.swipe=null;
+  for(let count=0;count<3;count++) wheel(35,1);
+  assert(view.activeTag==='estudo/romanos','a swipe in the other direction must go forward');
+  tags.get('estudo/romanos').add('Leitura.pdf');
+  inventory.tagsByFile.set('Leitura.pdf',new Set(['estudo/romanos']));
+  view.update();
+  find(host,'header button','Organizar por').click();
+  find(document.querySelector('.mock-menu'),'button','Tipo de arquivo').click();
+  assert(find(host,'.pdc-results h3','PDF')&&find(host,'.pdc-results h3','Markdown'),'tag grouping must distinguish PDFs from notes');
+  const pdfRow=find(host,'.pdc-file','Leitura.pdf');
+  assert(pdfRow,'a tagged PDF must open as a file entry');
+  const pdfEdits=[];
+  plugin.editPdfTag=async (...args)=>{pdfEdits.push(args);return 'catalog';};
+  const pdfMenu=context(pdfRow);
+  assert(find(pdfMenu,'button','Adicionar tag')&&find(pdfMenu,'button','Remover tag'),'PDF actions missing from context menu');
+  find(pdfMenu,'button','Editar tag').click();
+  dialog().querySelector('input[type=text]').value='#textos/romanos';
+  dialog().querySelector('form').requestSubmit();
+  await wait();
+  assert(pdfEdits[0]?.[0]==='Leitura.pdf'&&pdfEdits[0][1].from==='estudo/romanos'&&pdfEdits[0][1].to==='textos/romanos',
+    'PDF rename must change only the selected file and tag');
+  find(host,'header button','Organizar por').click();
+  find(document.querySelector('.mock-menu'),'button','Nome').click();
+  find(host,'button','Incluir subtags').click();
+  assert(find(host,'.pdc-file','B'),'subtag material missing');
+  find(host,'button','Ver como lista').click();
+  assert(find(host,'h3','#estudo/romanos'),'tag title not displayed');
+  plugin.filesWithTag=()=>new Set(['A.md','B.md','Leitura.pdf']);
+  const rewrites=[];
+  let showedProgress=false;
+  plugin.rewriteTag=async (...args)=>{
+    rewrites.push(args.slice(0,4));
+    args[4](2,3);
+    showedProgress=dialog().querySelector('.pdc-progress').textContent==='2 de 3 arquivos processados.';
+    return {changed:1,failures:[],tag:args[2]};
+  };
+  assert(!find(header,'button','Renomear tag')&&!find(header,'button','Excluir tag do cofre'),'tag actions should be in the context menu');
+  find(context(find(host,'h3','#estudo/romanos')),'button','Renomear').click();
+  dialog().querySelector('input[type=text]').value='projetos/romanos';
+  dialog().querySelector('form').requestSubmit();
+  await wait();
+  assert(rewrites[0].join('|')==='|estudo/romanos|projetos/romanos|true','tag rename did not move the branch');
+  assert(showedProgress,'tag rename must show live progress');
+  find(host,'button','Ver como pastas').click();
+  find(context(find(host,'.pdc-folder-card','estudo')),'button','Excluir').click();
+  assert(dialog().querySelector('input[type=checkbox]').checked,'tag branch deletion should include subtags by default');
+  assert(dialog().textContent.includes('#estudo'),'context menu should target the clicked folder');
+  find(dialog(),'button','Cancelar').click();
+  view.goToTag('estudo/romanos');
+  const firstNote=[...host.querySelectorAll('.pdc-row')].find(row=>row.textContent.includes('A.md'));
+  const fileMenu=context(find(firstNote,'button','A'));
+  assert(find(fileMenu,'button','Excluir arquivo do cofre'),'file trash action missing');
+  assert(!find(fileMenu,'button','Renomear'),'notes should say Mover');
+  find(fileMenu,'button','Mover').click();
+  dialog().querySelector('input[type=text]').value='projetos/romanos';
+  dialog().querySelector('form').requestSubmit();
+  await wait();
+  assert(rewrites[1][0][0]==='A.md'&&rewrites[1][1]==='estudo/romanos'&&rewrites[1][2]==='projetos/romanos'&&!rewrites[1][3],'move must change just one tag on one note');
+  const currentNote=find(host,'.pdc-file','A').closest('.pdc-row');
+  if(document.body.classList.contains('is-mobile')) find(currentNote,'button','Ações').click();
+  else context(currentNote);
+  find(document.querySelector('.mock-menu'),'button','Excluir tag desta nota').click();
+  dialog().querySelector('form').requestSubmit();
+  await wait();
+  assert(rewrites[2][0][0]==='A.md'&&rewrites[2][1]==='estudo/romanos'&&rewrites[2][2]===null,'could not delete a single note tag');
+  find(host,'button','Ver como lista').click();
+  find(host,'button','Grafo').click();
+  await wait();
+  assert(view.graph.graph.files.size===3 && host.querySelector('canvas'),'graph did not load');
+  assert(!find(host,'button','Ligações'),'legacy tab retained');
+  const graph=view.graph;
+  tags.set('tipo/Índice',new Set(['Índice.md','A.md']));
+  tags.set('sistema/INDEX',new Set(['B.md']));
+  tags.set('sistema/indice',new Set(['C.md']));
+  const indexSelect=host.querySelector('.pdc-index-filter');
+  select(indexSelect,'only');
+  assert(graph.graph.groups.length===3&&graph.graph.files.size===4,'only indexes must include different spellings');
+  graph.selectTag('tipo/Índice');
+  select(indexSelect,'hide');
+  assert(!graph.focus&&graph.graph.files.size===3&&graph.graph.groups.length===2,'hiding a focused index failed');
+  assert(plugin.settings.graphIndexMode==='hide','filter preference not saved');
+  tags.delete('tipo/Índice');tags.delete('sistema/INDEX');tags.delete('sistema/indice');
+  select(indexSelect,'all');
+  assert(graph.canvas.clientHeight>0&&graph.graph.nodes.every(n=>Number.isFinite(n.px)),'canvas is not visible');
+  const graphSearch=host.querySelector('.pdc-search');
+  graphSearch.value='#estudo/romanos/febe';
+  graphSearch.dispatchEvent(new Event('input'));
+  await new Promise(resolve=>setTimeout(resolve,160));
+  assert(graph.graph.files.size===1&&graph.graph.files.has('B.md'),'search by tag');
+  graph.selectTag('');
+  const z=graph.z;
+  find(host,'button','Ampliar').click();
+  assert(graph.z>z,'zoom ignored');
+  const fileOpened=[];
+  plugin.openPath=async path=>fileOpened.push(path);
+  graph.activate(graph.graph.files.get('A.md'));
+  assert(fileOpened[0]==='A.md','graph did not open note');
+  graph.selectTag('estudo/romanos');
+  assert(graph.graph.files.size===2&&!graph.graph.files.has('B.md'),'explicit tag filter failed');
+  graph.selectTag('');
+  find(host,'button','PDFs').click();
+  assert(graph.graph.files.size===1&&graph.graph.files.has('Leitura.pdf'),'file filter ignored');
+  find(host,'button','Todos').click();
+  find(host,'button','Assuntos').click();
+  assert(graph.closed,'graph resources not released');
+  assert(find(host,'button','Ver como pastas')&&plugin.settings.tagLayout==='list','subject preference should be independent from tags');
+  const pdf=[...host.querySelectorAll('.pdc-row')].find(row=>row.textContent.includes('Leitura.pdf'));
+  assert(!find(pdf,'button','Salvar em assuntos'),'file actions should stay in the menu');
+  find(context(pdf),'button','Salvar em assuntos').click();
+  assert(dialog().classList.contains('pdc-modal')&&dialog().querySelector('.pdc-form-actions'),'dialog missing scoped styling');
+  const fieldStyle=getComputedStyle(dialog().querySelector('input[type=text]'));
+  assert(parseInt(fieldStyle.borderRadius,10)>=9,'input styling did not load');
+  if(document.body.classList.contains('is-mobile')) assert(parseInt(fieldStyle.minHeight,10)>=42,'touch input too small');
+  for (const field of dialog().querySelectorAll('input[type=checkbox]')) field.click();
+  dialog().querySelector('form').requestSubmit();
+  await wait();
+  assert(collections.get('a').entries.includes('Leitura.pdf') && collections.get('b').entries.includes('Leitura.pdf'),'multiple memberships failed');
+  find(host,'button','Primeira').click();
+  select(host.querySelector('select[aria-label="Organizar por"]'),'type');
+  await wait();
+  assert(find(host,'h3','PDF'),'missing file type heading');
+  find(context(find(host,'.pdc-breadcrumbs button','Primeira')),'button','Nova subcoleção').click();
+  dialog().querySelector('input').value='Terceiro nível';
+  dialog().querySelector('form').requestSubmit();
+  await wait();
+  assert([...collections.values()].some(record=>record.title==='Terceiro nível' && record.parent==='a'),'nested collection creation failed');
+  find(host,'button','Todos os arquivos').click();
+  find(host,'button','Ver como pastas').click();
+  const grid=host.querySelector('.pdc-folder-grid');
+  assert(grid?.children.length===2&&find(grid,'button','Primeira'),'root collection cards missing');
+  assert(host.querySelector('.pdc-sidebar').hidden&&!find(host,'button','Índices do cofre'),'folder view should have just one navigation area');
+  assert(find(host,'h3','Arquivos sem coleção')&&!find(host,'.pdc-file','Leitura.pdf'),'root shows assigned files as loose');
+  find(host,'button','Ver todos os arquivos').click();
+  assert(find(host,'.pdc-file','Leitura.pdf'),'assigned file not accessible in folders mode');
+  assert(find(host,'.pdc-file','Romanos'),'index should still be available in all files');
+  find(host,'.pdc-folder-card','Primeira').click();
+  assert(find(host,'.pdc-folder-card','Terceiro nível')&&find(host,'h3','PDF')&&find(host,'.pdc-file','Leitura.pdf'),'subfolders and files missing in selected collection');
+  find(host,'button','Ver como lista').click();
+  assert(!host.querySelector('.pdc-folder-grid')&&find(host,'h3','PDF')&&plugin.settings.subjectLayout==='list','switching back lost collection layout');
+  const home='Índices/Painel do Cofre.md';
+  files.set(home,{path:home});
+  files.set('Índices/Romanos.md',{path:'Índices/Romanos.md'});
+  files.set('A.md',{path:'A.md'});
+  const pos=offset=>({start:{offset}});
+  const heading=(heading,level,offset)=>({heading,level,position:pos(offset)});
+  const ref=(link,displayText,offset)=>({link,displayText,position:pos(offset)});
+  const data=new Map([
+    [home,{headings:[heading('Painel do Cofre',1,0),heading('Áreas do conhecimento',2,30)],links:[ref('Índices/Romanos.md','Romanos',70)]}],
+    ['Índices/Romanos.md',{headings:[heading('Romanos',1,0),heading('Recursos de Romanos',2,45),heading('Febe',3,60)],
+      links:[ref(home,'Início',15),ref('A.md#Verso 1','Texto anotado',90)]}]
+  ]);
+  const opened=[];
+  view.app={
+    vault:view.app.vault,
+    metadataCache:{getFileCache:file=>data.get(file.path),getFirstLinkpathDest:path=>files.get(path)},
+    workspace:{openLinkText:async(...args)=>opened.push(args)}
+  };
+  plugin.isSubjectIndex=file=>file.path?.startsWith('Índices/');
+  view.subjectOpened=false;
+  const inventoryReader=plugin.inventory;
+  plugin.inventory=()=>{throw Error('subject home scanned the whole vault');};
+  view.changeTab('subjects');
+  assert(find(host,'.pdc-results .pdc-nav-row','Áreas do conhecimento'),'existing home not used by subjects');
+  assert(view.dependsOn(home)&&!view.dependsOn('Nota sem relação.md'),'home should ignore unrelated changes');
+  assert(!find(host,'.pdc-sidebar summary','Índices do cofre'),'list must not duplicate the index navigation');
+  find(host,'button','Ver como pastas').click();
+  assert(host.querySelector('.pdc-sidebar').hidden&&find(host,'.pdc-folder-card','Coleções e arquivos'),'folder view should keep collections accessible without the sidebar');
+  plugin.inventory=inventoryReader;
+  find(host,'.pdc-folder-card','Coleções e arquivos').click();
+  assert(find(host,'.pdc-folder-card','Primeira')&&find(host,'header button','Nova coleção'),'collection actions should be accessible with the sidebar hidden');
+  back();
+  const areas=find(host,'.pdc-folder-card','Áreas do conhecimento');
+  assert(Math.abs(areas.getBoundingClientRect().width-areas.parentElement.getBoundingClientRect().width)<1,'folder must fill its grid cell');
+  areas.click();
+  const romanosFolder=find(host,'.pdc-folder-card','Romanos');
+  assert(!find(romanosFolder.parentElement,'button','Retirar do assunto'),'folder action must stay in the menu');
+  const actions=context(romanosFolder);
+  assert(find(actions,'button','Retirar do assunto')&&find(actions,'button','Abrir nota do índice'),'existing index folder is missing actions');
+  assert(find(actions,'button','Mover')&&find(actions,'button','Renomear'),'folder context menu missing move and rename');
+  find(actions,'button','Retirar do assunto').click();
+  assert(dialog().textContent.includes('Deixar na pasta mãe')&&dialog().textContent.includes('Mover para outro assunto'),'folder removal must ask where files should go');
+  const destinationMode=dialog().querySelector('select');
+  select(destinationMode,'move');
+  assert(!dialog().querySelector('.pdc-folder-destination').hidden,'move should reveal an index picker');
+  find(dialog(),'button','Cancelar').click();
+  find(host,'.pdc-folder-card','Romanos').click();
+  assert(!find(host,'.pdc-folder-card','Início'),'backlinks became cyclic folders');
+  find(host,'.pdc-folder-card','Recursos de Romanos').click();
+  find(host,'.pdc-folder-card','Febe').click();
+  assert(host.querySelector('nav[aria-label="Caminho dos assuntos"]').textContent.includes('Assuntos›Áreas do conhecimento›Romanos›Recursos de Romanos›Febe'),'nested subjects must show the folder path');
+  find(host,'.pdc-file','Texto anotado').click();
+  await wait();
+  assert(opened[0]?.[0]==='A.md#Verso 1','file link broke the precise target');
+  const unlinked=[];
+  plugin.removeFromIndex=async (...args)=>unlinked.push(args);
+  const linkedFile=find(host,'.pdc-file','Texto anotado').closest('.pdc-row');
+  assert(!find(linkedFile,'button','Retirar do assunto'),'linked file action must stay in the menu');
+  const edits=[];
+  plugin.editIndexEntry=async (...args)=>edits.push(args);
+  find(context(linkedFile),'button','Renomear').click();
+  dialog().querySelector('input[type=text]').value='Texto para revisão';
+  dialog().querySelector('form').requestSubmit();
+  await wait();
+  assert(edits[0][1].ref==='A.md#Verso 1'&&edits[0][2].title==='Texto para revisão','rename must preserve the precise target');
+  const currentFile=find(host,'.pdc-file','Texto anotado').closest('.pdc-row');
+  find(context(currentFile),'button','Mover').click();
+  select(dialog().querySelector('select'),'Índices/Painel do Cofre.md');
+  dialog().querySelector('form').requestSubmit();
+  await wait();
+  assert(edits[1][2].destination.path==='Índices/Painel do Cofre.md','file move must capture the chosen index');
+  const fileAfterMove=find(host,'.pdc-file','Texto anotado').closest('.pdc-row');
+  if(document.body.classList.contains('is-mobile')) find(fileAfterMove,'button','Ações').click();
+  else context(fileAfterMove);
+  find(document.querySelector('.mock-menu'),'button','Retirar do assunto').click();
+  dialog().querySelector('form').requestSubmit();
+  await wait();
+  assert(unlinked[0][0]==='Índices/Romanos.md'&&unlinked[0][1][0].link==='A.md#Verso 1','removal targeted a file instead of its index entry');
+  back();
+  assert(find(host,'.pdc-folder-card','Febe'),'could not return to the preceding subject');
+  forward();
+  assert(find(host,'.pdc-file','Texto anotado'),'forward did not restore the nested subject');
+  const pages=[];
+  plugin.openBdag=module.exports.prototype.openBdag;
+  plugin.bdagPdf=()=>({path:"BDAG.pdf"});
+  plugin.bdagEntries=async()=>[{heading:"λόγος, ου, ὁ",key:"λογοσ",page:621}];
+  plugin.searchBdagText=async query=>({matches:[{heading:query,page:92}],total:1});
+  plugin.openBdagPage=async (entry,pdf)=>pages.push([entry.page,pdf]);
+  find(host,'button','Buscar verbete no BDAG').click();
+  function queryBdag(text){
+    const field=dialog().querySelector('input');
+    field.value=text;
+    field.dispatchEvent(new Event('input'));
+  }
+  queryBdag('ΛΟΓΟΣ');
+  await wait();
+  assert(dialog().textContent.includes('Página 621 do PDF'),'BDAG lemma page missing');
+  find(dialog(),'button','Abrir PDF').click();
+  await wait();
+  assert(pages[0]?.[0]===621&&pages[0]?.[1]===true,'did not open matched PDF page');
+  plugin.bdagPdf=()=>null;
+  find(host,'button','Buscar verbete no BDAG').click();
+  queryBdag('Ἀβραάμ');
+  await wait();
+  find(dialog(),'button','Buscar nas transcrições').click();
+  await wait();
+  assert(dialog().textContent.includes('Página 92 do PDF'),'BDAG transcript search not displayed');
+  find(dialog(),'button','Abrir transcrição').click();
+  await wait();
+  assert(pages[1]?.[0]===92&&pages[1]?.[1]===false,'transcript option failed without PDF');
+  {
+  const real=new module.exports();
+  let blob;
+  const doc={path:"Acervo/Análise.docx",extension:"docx",stat:{mtime:1,size:20}};
+  const pdf={path:"Teste.pdf",extension:"pdf",stat:{mtime:2,size:50}};
+  const zip=new JSZip();
+  zip.file("word/document.xml","<document/>");
+  zip.file("_rels/.rels",'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"/>');
+  zip.file("[Content_Types].xml",'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>');
+  blob=await zip.generateAsync({type:"arraybuffer"});
+  const vault={getFiles:()=>[doc,pdf],getAbstractFileByPath:p=>[doc,pdf].find(f=>p===f.path),
+    readBinary:async()=>blob,modifyBinary:async(f,v)=>{assert(f===doc,'wrong document');blob=v;doc.stat.mtime++;},
+    adapter:{stat:async()=>({...doc.stat})}};
+  let pdfWrite;
+  const writer={pdfTags:{editorState:async()=>({tags:["tagantiga"]})},editPdfTags:async(...args)=>{pdfWrite=args;return "pdf";}};
+  Object.assign(real,{app:{workspace:{iterateAllLeaves:()=>{}},vault,plugins:{plugins:{"pdf-marcacoes":writer}}},
+    views:new Set(),officeFiles:new Map(),queue:Promise.resolve(),invalidate(){this.dirty=true;},loadPdfTags:async()=>{}});
+  view.plugin=real;view.app=real.app;view.activeTag="";view.selection.clear();
+  view.editTag();
+  find(dialog(),"button","Word").click();
+  const search=dialog().querySelector('input');
+  search.value="analise";search.dispatchEvent(new Event('input'));
+  assert(dialog().querySelectorAll('.pdc-target').length===1,"file filter");
+  dialog().querySelector('.pdc-target').click();
+  await wait();
+  dialog().querySelector('input').value="#grego, #estudo/romanos";
+  dialog().querySelector('form').requestSubmit();
+  await real.queue;await wait();
+  assert(real.inventory().tags.get("grego").has(doc.path),"not saved to document");
+  real.officeFiles.clear();await real.scanOffice();
+  assert(real.officeFiles.get(doc.path).tags.length===2,"tags did not survive reindex");
+  await real.documentTags(pdf);
+  dialog().querySelector('.pdc-tag-chip button').click();
+  const text=dialog().querySelector('input');
+  text.value="romanos";text.dispatchEvent(new Event("input"));
+  dialog().querySelector('.pdc-suggestions button').click();
+  dialog().querySelector("form").requestSubmit();
+  await real.queue;await wait();
+  assert(pdfWrite[2]===pdf&&pdfWrite[1][0].from==="tagantiga"&&pdfWrite[1][1].to==="estudo/romanos","wrong PDF edits");
+  }
+  document.querySelector('#result').textContent='PASS';
+}
+run().catch(error=>document.querySelector('#result').textContent='FAIL '+error.stack);
+</script>
+</body>
+</html>
